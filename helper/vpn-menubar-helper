@@ -1,0 +1,71 @@
+#!/bin/bash
+#
+# vpn-menubar-helper — εναλλαγή full/split tunnel για ένα ενεργό macOS VPN.
+#
+# Τρέχει ως root μέσω sudoers (NOPASSWD) ώστε το menu να κάνει toggle με ένα
+# κλικ, οπότε το input validation είναι το σημαντικό κομμάτι:
+#
+#   1. το interface πρέπει να ταιριάζει σε ppp[0-9] ή utun[0-9]{1,2}
+#   2. ΚΑΙ να ανήκει σε VPN service που είναι ΤΩΡΑ συνδεδεμένο
+#      (διασταυρώνεται live με scutil, δεν το εμπιστευόμαστε από τον caller)
+#
+# Δεν δέχεται όνομα service από τον caller — το ανακαλύπτει μόνο του. Έτσι το
+# μόνο που μπορεί να κάνει ο helper είναι δύο routes πάνω σε ενεργό VPN.
+#
+# Η αλλαγή είναι RUNTIME-ONLY: δεν αγγίζει κανένα config. Κάθε reconnect ή
+# reboot επαναφέρει split tunnel — εσκεμμένο, λειτουργεί ως δικλείδα.
+
+set -uo pipefail
+export PATH=/usr/sbin:/sbin:/usr/bin:/bin
+
+LOG="/var/log/vpn-menubar-helper.log"
+log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG" 2>/dev/null; }
+
+action="${1:-}"
+iface="${2:-}"
+
+case "$action" in on|off) ;; *) echo "usage: $0 {on|off} <interface>" >&2; exit 64 ;; esac
+
+if ! [[ "$iface" =~ ^(ppp[0-9]|utun[0-9]{1,2})$ ]]; then
+  log "REJECT invalid interface '$iface'"; echo "invalid interface" >&2; exit 65
+fi
+
+# Ανήκει το interface σε VPN service που είναι όντως συνδεδεμένο τώρα;
+owner=""
+while IFS= read -r svc; do
+  [ -n "$svc" ] || continue
+  st="$(scutil --nc status "$svc" 2>/dev/null)"
+  [ "$(printf '%s\n' "$st" | head -1)" = "Connected" ] || continue
+  ifn="$(printf '%s\n' "$st" | awk '/InterfaceName[[:space:]]*:/{print $3; exit}')"
+  if [ -n "$ifn" ] && [ "$ifn" = "$iface" ]; then owner="$svc"; break; fi
+done < <(scutil --nc list 2>/dev/null | awk -F'"' '/^\*/{print $2}')
+
+if [ -z "$owner" ]; then
+  log "REJECT '$iface' does not belong to any connected VPN"
+  echo "interface does not belong to a connected VPN" >&2; exit 66
+fi
+
+add_routes() {
+  route -n add -net 0.0.0.0/1   -interface "$iface" >/dev/null 2>&1
+  route -n add -net 128.0.0.0/1 -interface "$iface" >/dev/null 2>&1
+}
+del_routes() {
+  route -n delete -net 0.0.0.0/1   -interface "$iface" >/dev/null 2>&1
+  route -n delete -net 128.0.0.0/1 -interface "$iface" >/dev/null 2>&1
+}
+
+case "$action" in
+  on)
+    add_routes
+    # Δικλείδα: αν ο server δεν κάνει NAT, το internet πέφτει -> auto-revert.
+    if curl -sf -m 6 -o /dev/null http://captive.apple.com/hotspot-detect.html; then
+      log "FULL on via $iface ($owner) — connectivity ok"; echo "full tunnel on"
+    else
+      del_routes
+      log "FULL on via $iface ($owner) FAILED connectivity — reverted"
+      echo "no internet through tunnel — reverted to split" >&2; exit 1
+    fi ;;
+  off)
+    del_routes
+    log "FULL off via $iface ($owner)"; echo "split tunnel" ;;
+esac
