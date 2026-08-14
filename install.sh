@@ -70,9 +70,24 @@ cat > "$AGENT" <<PLIST
 </plist>
 PLIST
 plutil -lint "$AGENT" >/dev/null
+
+# Το bootout είναι ασύγχρονο: αν κάνουμε bootstrap πριν ολοκληρωθεί το
+# teardown, το launchd απαντά "Bootstrap failed: 5: Input/output error".
+# Περιμένουμε να φύγει όντως, και δεν αφήνουμε ένα αποτυχημένο bootstrap
+# να ρίξει το script (set -e) — το service μπορεί να είναι ήδη φορτωμένο.
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$AGENT"
-launchctl kickstart -k "gui/$(id -u)/$LABEL"
-ok "ξεκινά σε κάθε login, επανέρχεται σε crash"
+for _ in 1 2 3 4 5; do
+  launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || break
+  sleep 1
+done
+launchctl bootstrap "gui/$(id -u)" "$AGENT" 2>/dev/null || true
+launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null || true
+
+if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+  ok "ξεκινά σε κάθε login, επανέρχεται σε crash"
+else
+  printf '  \033[31m✗\033[0m Το LaunchAgent δεν φορτώθηκε. Δοκίμασε:\n'
+  printf '     launchctl bootstrap gui/$(id -u) %s\n' "$AGENT"
+fi
 
 echo; say "Έτοιμο. Δες τη menu bar."
