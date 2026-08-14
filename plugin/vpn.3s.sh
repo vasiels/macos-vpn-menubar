@@ -73,7 +73,7 @@ case "$state" in
     if [ "$full" = 1 ]; then echo "$VPN_NAME FULL | sfimage=lock.shield.fill color=$C_FULL sfsize=13"
     else                     echo "$VPN_NAME | sfimage=lock.fill color=$C_ON sfsize=13"; fi ;;
   Connecting|Disconnecting)
-    echo "$state… | sfimage=arrow.triangle.2.circlepath color=$C_WAIT sfsize=13" ;;
+    echo "${state}… | sfimage=arrow.triangle.2.circlepath color=$C_WAIT sfsize=13" ;;
   *)
     echo " | sfimage=lock.open color=$C_OFF sfsize=13" ;;
 esac
@@ -110,7 +110,7 @@ case "$state" in
     echo "---"
     echo "Αποσύνδεση | bash='$SELF' param1=disconnect terminal=false refresh=true sfimage=xmark.circle" ;;
   Connecting|Disconnecting)
-    echo "$state… | color=$C_WAIT"
+    echo "${state}… | color=$C_WAIT"
     echo "---"
     echo "Ακύρωση | bash='$SELF' param1=disconnect terminal=false refresh=true sfimage=xmark.circle" ;;
   *)

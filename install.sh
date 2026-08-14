@@ -32,7 +32,7 @@ defaults write com.ameba.SwiftBar PluginDirectory -string "$PLUGIN_DIR"
 ok "εγκαταστάθηκε"
 
 detected="$(scutil --nc list 2>/dev/null | awk -F'"' '/^\*/{print $2; exit}')"
-if [ -n "$detected" ]; then ok "εντοπίστηκε VPN service: «$detected»"
+if [ -n "$detected" ]; then ok "εντοπίστηκε VPN service: «${detected}»"
 else printf '  \033[33m!\033[0m Δεν βρέθηκε VPN service — φτιάξε ένα στο Network Settings.\n'; fi
 
 say "Full-tunnel helper (θέλει sudo μία φορά)"
